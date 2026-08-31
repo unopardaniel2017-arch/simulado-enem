@@ -38,7 +38,7 @@ os.makedirs(IMAGES_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 # Auto-download assets from OneDrive if missing on Render
 # ---------------------------------------------------------------------------
-ONEDRIVE_DIRECT_URL = "https://1drv.ms/f/c/853079c59d5c23ed/IgBDE0nTtcRDTrU9H7pB0E7CAc8KB6IYkaXN1HqEoFTEAWU?e=WPwcqT"
+ONEDRIVE_DIRECT_URL = "https://1drv.ms/u/c/853079c59d5c23ed/IQDHPtVF7mMCSab8YilVXjHvAUvOw4dysPkKNxGKyyc7-Tc?e=E5pD4Q"
 
 def ensure_assets():
     # Se o banco de dados ou a pasta de imagens estiverem vazios, tenta baixar
