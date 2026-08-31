@@ -57,21 +57,17 @@ def ensure_assets():
             with zipfile.ZipFile(zip_path, 'r') as zip_ref:
                 zip_ref.extractall(extract_dir)
             
-            # Varre a pasta extraída para encontrar arquivos de imagem ou o enem.db, independentemente de subpastas
+            # Varredura profunda: acha qualquer arquivo de imagem e joga direto em /images/
             for root, dirs, files in os.walk(extract_dir):
                 for file in files:
                     src_file = os.path.join(root, file)
                     if file.endswith(".db") and not os.path.exists(DB_PATH):
                         shutil.copy(src_file, DB_PATH)
                     elif file.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')):
-                        # Descobre o nome relativo da imagem para manter a estrutura se houver
-                        rel = os.path.relpath(src_file, root)
-                        dest_file = os.path.join(IMAGES_DIR, rel)
-                        os.makedirs(os.path.dirname(dest_file), exist_ok=True)
+                        dest_file = os.path.join(IMAGES_DIR, file)
                         if not os.path.exists(dest_file):
                             shutil.copy(src_file, dest_file)
                             
-            # Limpeza dos temporários
             shutil.rmtree(extract_dir, ignore_errors=True)
             if os.path.exists(zip_path):
                 os.remove(zip_path)
@@ -178,9 +174,11 @@ def split_context_segments(context, url_to_local):
         if text_before.strip():
             segments.append({"type": "text", "value": clean_text(text_before.strip())})
         url = m.group(1)
-        local = url_to_local.get(url)
+        # Extrai apenas o nome do arquivo da imagem para garantir compatibilidade
+        filename = os.path.basename(url)
+        local = filename if os.path.exists(os.path.join(IMAGES_DIR, filename)) else url_to_local.get(url)
         if local:
-            segments.append({"type": "image", "path": local})
+            segments.append({"type": "image", "path": filename})
         last_end = m.end()
 
     tail = context[last_end:]
@@ -207,7 +205,9 @@ def index():
 
 @app.route("/images/<path:filename>")
 def serve_image(filename):
-    return send_from_directory(IMAGES_DIR, filename)
+    # Garante que busca o arquivo direto na pasta de imagens, ignorando subpastas antigas
+    safe_name = os.path.basename(filename)
+    return send_from_directory(IMAGES_DIR, safe_name)
 
 
 # ---------------------------------------------------------------------------
@@ -250,11 +250,11 @@ def fetch_question_full(conn, qid):
         (qid,),
     ).fetchall()
 
-    url_to_local = {r["original_url"]: r["local_path"] for r in imgs}
+    url_to_local = {r["original_url"]: os.path.basename(r["local_path"]) for r in imgs}
     segments = split_context_segments(q["context"], url_to_local)
 
     used_locally = {s["path"] for s in segments if s["type"] == "image"}
-    leftover_images = [r["local_path"] for r in imgs if r["local_path"] not in used_locally]
+    leftover_images = [os.path.basename(r["local_path"]) for r in imgs if os.path.basename(r["local_path"]) not in used_locally]
 
     return {
         "id": q["id"],
@@ -270,7 +270,7 @@ def fetch_question_full(conn, qid):
             {
                 "letter": a["letter"],
                 "text": clean_text(a["text"]),
-                "image": a["image_path"],
+                "image": os.path.basename(a["image_path"]) if a["image_path"] else None,
                 "is_correct": bool(a["is_correct"]),
             }
             for a in alts
@@ -526,7 +526,8 @@ def render_caderno_pdf(sim, version, out_path):
         ))
 
         def add_image_flowable(rel_path, max_w=col_img_w, max_h=9 * cm, _block=block):
-            full_path = os.path.join(BASE_DIR, rel_path)
+            filename = os.path.basename(rel_path)
+            full_path = os.path.join(IMAGES_DIR, filename)
             if not os.path.exists(full_path):
                 return
             try:
@@ -641,7 +642,8 @@ def set_section_columns(section, num=2, space_cm=0.6):
 
 
 def add_docx_image(doc, rel_path, width_cm):
-    full_path = os.path.join(BASE_DIR, rel_path)
+    filename = os.path.basename(rel_path)
+    full_path = os.path.join(IMAGES_DIR, filename)
     if not os.path.exists(full_path):
         return
     try:
