@@ -1,403 +1,330 @@
-const state = {
-  meta: null,
-  numVersions: 1,
-  currentSim: null,
-  currentQuiz: null,
-  currentVersionIndex: null,
-  currentSimId: null,
-};
+document.addEventListener("DOMContentLoaded", async () => {
+  const yearMin = document.getElementById("yearMin");
+  const yearMax = document.getElementById("yearMax");
+  const languageSelect = document.getElementById("languageSelect");
+  const titleInput = document.getElementById("titleInput");
+  const disciplineList = document.getElementById("disciplineList");
+  const vDecrease = document.getElementById("vDecrease");
+  const vIncrease = document.getElementById("vIncrease");
+  const versionSwatches = document.getElementById("versionSwatches");
+  const shuffleAlts = document.getElementById("shuffleAlts");
+  const generateBtn = document.getElementById("generateBtn");
+  const genWarnings = document.getElementById("genWarnings");
 
-const $ = (sel) => document.querySelector(sel);
-const views = {
-  config: $("#view-config"),
-  result: $("#view-result"),
-  quiz: $("#view-quiz"),
-};
+  const viewConfig = document.getElementById("view-config");
+  const viewResult = document.getElementById("view-result");
+  const viewQuiz = document.getElementById("view-quiz");
 
-const VERSION_COLORS = {
-  Amarela: "#F2C94C",
-  Azul: "#2F80ED",
-  Rosa: "#EB5288",
-  Cinza: "#8C93A0",
-  Verde: "#27AE60",
-  Laranja: "#F2994A",
-  Roxa: "#9B51E0",
-  Branca: "#C4C4C4",
-};
+  const resultTitle = document.getElementById("resultTitle");
+  const resultSummary = document.getElementById("resultSummary");
+  const versionsList = document.getElementById("versionsList");
+  const backToConfig = document.getElementById("backToConfig");
 
-const AREA_COLORS = {
-  linguagens: "#D6336C",
-  matematica: "#2B6CB0",
-  "ciencias-humanas": "#DD8B1E",
-  "ciencias-natureza": "#2F9E67",
-};
+  const quizTitle = document.getElementById("quizTitle");
+  const quizColor = document.getElementById("quizColor");
+  const progressFill = document.getElementById("progressFill");
+  const progressLabel = document.getElementById("progressLabel");
+  const backToResult = document.getElementById("backToResult");
+  const quizQuestions = document.getElementById("quizQuestions");
+  const submitQuiz = document.getElementById("submitQuiz");
+  const quizScore = document.getElementById("quizScore");
 
-const AREA_SHORT = {
-  linguagens: "Linguagens",
-  matematica: "Matemática",
-  "ciencias-humanas": "Humanas",
-  "ciencias-natureza": "Natureza",
-};
+  let metaData = null;
+  let numVersions = 1;
+  const maxVersions = 8;
+  let currentSimId = null;
+  let currentVersionIdx = null;
 
-function swatchColor(name) {
-  return VERSION_COLORS[name] || "#173b40";
-}
+  // Função para alternar entre as telas e salvar no localStorage
+  function showView(viewId, saveState = true) {
+    viewConfig.classList.add("hidden");
+    viewResult.classList.add("hidden");
+    viewQuiz.classList.add("hidden");
 
-function showView(name) {
-  Object.values(views).forEach((v) => v.classList.add("hidden"));
-  views[name].classList.remove("hidden");
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
+    if (viewId === "config") viewConfig.classList.remove("hidden");
+    else if (viewId === "result") viewResult.classList.remove("hidden");
+    else if (viewId === "quiz") viewQuiz.classList.remove("hidden");
 
-// ---------------------------------------------------------------------
-// Meta / config screen
-// ---------------------------------------------------------------------
-
-async function loadMeta() {
-  const res = await fetch("/api/meta");
-  const meta = await res.json();
-  state.meta = meta;
-
-  const yearMin = $("#yearMin");
-  const yearMax = $("#yearMax");
-  meta.years.forEach((y) => {
-    yearMin.innerHTML += `<option value="${y}">${y}</option>`;
-    yearMax.innerHTML += `<option value="${y}">${y}</option>`;
-  });
-  yearMin.value = meta.years[0];
-  yearMax.value = meta.years[meta.years.length - 1];
-
-  const list = $("#disciplineList");
-  list.innerHTML = "";
-  meta.disciplines.forEach((d) => {
-    const div = document.createElement("div");
-    div.className = "discipline-item";
-    div.style.setProperty("--area-color", AREA_COLORS[d.value] || "#14213D");
-    div.innerHTML = `
-      <div>
-        <div class="name">${d.label}</div>
-        <div class="avail">${d.available} disponíveis</div>
-      </div>
-      <div class="qty-stepper">
-        <button type="button" data-dir="-1" aria-label="Diminuir">−</button>
-        <input type="number" min="0" max="${d.available}" value="0" readonly data-discipline="${d.value}" />
-        <button type="button" data-dir="1" aria-label="Aumentar">+</button>
-      </div>
-    `;
-    const input = div.querySelector("input");
-    div.querySelectorAll(".qty-stepper button").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const dir = parseInt(btn.dataset.dir, 10);
-        const next = Math.max(0, Math.min(d.available, (parseInt(input.value, 10) || 0) + dir));
-        input.value = next;
-      });
-    });
-    list.appendChild(div);
-  });
-
-  renderVersionSwatches();
-}
-
-function renderVersionSwatches() {
-  const names = Object.keys(VERSION_COLORS).slice(0, state.numVersions);
-  const container = $("#versionSwatches");
-  container.innerHTML = names
-    .map(
-      (name) => `
-      <span class="version-swatch">
-        <span class="dot" style="background:${swatchColor(name)}"></span>
-        ${name}
-      </span>`
-    )
-    .join("");
-}
-
-$("#vDecrease").addEventListener("click", () => {
-  state.numVersions = Math.max(1, state.numVersions - 1);
-  renderVersionSwatches();
-});
-$("#vIncrease").addEventListener("click", () => {
-  state.numVersions = Math.min(8, state.numVersions + 1);
-  renderVersionSwatches();
-});
-
-// ---------------------------------------------------------------------
-// Generate
-// ---------------------------------------------------------------------
-
-async function generateSimulado() {
-  const counts = {};
-  document.querySelectorAll("#disciplineList input").forEach((inp) => {
-    const n = parseInt(inp.value || "0", 10);
-    if (n > 0) counts[inp.dataset.discipline] = n;
-  });
-
-  const body = {
-    title: $("#titleInput").value || "Simulado ENEM",
-    year_min: parseInt($("#yearMin").value, 10),
-    year_max: parseInt($("#yearMax").value, 10),
-    language: $("#languageSelect").value,
-    num_versions: state.numVersions,
-    shuffle_alternatives: $("#shuffleAlts").checked,
-    counts,
-  };
-
-  $("#genWarnings").textContent = "";
-
-  if (Object.keys(counts).length === 0) {
-    $("#genWarnings").textContent = "Escolha ao menos uma questão em alguma área.";
-    return;
+    if (saveState) {
+      localStorage.setItem("enem_current_view", viewId);
+      localStorage.setItem("enem_sim_id", currentSimId || "");
+      localStorage.setItem("enem_version_idx", currentVersionIdx !== null ? currentVersionIdx : "");
+    }
   }
 
-  const res = await fetch("/api/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
+  // Carrega metadados iniciais
+  try {
+    const res = await fetch("/api/meta");
+    metaData = await res.json();
 
-  if (!res.ok) {
-    $("#genWarnings").textContent = data.error || "Erro ao gerar simulado.";
-    return;
-  }
-
-  state.currentSim = data;
-  renderResult(data);
-  showView("result");
-}
-
-function renderResult(data) {
-  $("#resultTitle").textContent = data.title;
-  $("#resultSummary").textContent =
-    `${data.num_questions} questões · ${data.versions.length} versão(ões)`;
-
-  $("#genWarnings").textContent = (data.warnings || []).join(" ");
-
-  const list = $("#versionsList");
-  list.innerHTML = "";
-  data.versions.forEach((v) => {
-    const div = document.createElement("div");
-    div.className = "version-card";
-    div.innerHTML = `
-      <div class="version-label">
-        <span class="dot" style="background:${swatchColor(v.color)}"></span>
-        Versão ${v.color}
-      </div>
-      <div class="version-actions">
-        <button class="primary" data-action="online" data-v="${v.index}">Responder online</button>
-        <a href="/api/simulados/${data.id}/versions/${v.index}/pdf?mode=caderno" target="_blank">Caderno · PDF</a>
-        <a href="/api/simulados/${data.id}/versions/${v.index}/docx?mode=caderno" target="_blank">Caderno · Word</a>
-        <a href="/api/simulados/${data.id}/versions/${v.index}/pdf?mode=gabarito" target="_blank">Gabarito · PDF</a>
-        <a href="/api/simulados/${data.id}/versions/${v.index}/docx?mode=gabarito" target="_blank">Gabarito · Word</a>
-      </div>
-    `;
-    list.appendChild(div);
-  });
-
-  list.querySelectorAll('button[data-action="online"]').forEach((btn) => {
-    btn.addEventListener("click", () => openQuiz(data.id, parseInt(btn.dataset.v, 10)));
-  });
-}
-
-// ---------------------------------------------------------------------
-// Quiz (student mode)
-// ---------------------------------------------------------------------
-
-async function openQuiz(simId, versionIndex) {
-  const res = await fetch(`/api/simulados/${simId}/versions/${versionIndex}`);
-  const data = await res.json();
-  state.currentQuiz = data;
-  state.currentVersionIndex = versionIndex;
-  state.currentSimId = simId;
-  renderQuiz(data);
-  showView("quiz");
-}
-
-function renderQuiz(data) {
-  $("#quizTitle").textContent = data.title;
-  $("#quizColor").textContent = `Versão ${data.color}`;
-  $("#quizColor").style.background = swatchColor(data.color);
-  $("#quizScore").classList.add("hidden");
-  $("#quizScore").innerHTML = "";
-
-  const container = $("#quizQuestions");
-  container.innerHTML = "";
-
-  data.questions.forEach((q, i) => {
-    const block = document.createElement("div");
-    block.className = "q-block";
-    block.dataset.index = i;
-    block.dataset.discipline = q.discipline;
-    block.style.setProperty("--area-color", AREA_COLORS[q.discipline] || "#14213D");
-
-    let html = `<div class="q-num">Questão ${i + 1} <span class="q-year">(ENEM ${q.year} · ${AREA_SHORT[q.discipline] || ""})</span></div>`;
-
-    (q.content || []).forEach((seg) => {
-      if (seg.type === "text") {
-        html += `<div class="q-context">${mdToHtml(seg.value)}</div>`;
-      } else if (seg.type === "image") {
-        html += `<img src="/${seg.path}" alt="Imagem da questão" />`;
-      }
+    metaData.years.forEach(y => {
+      yearMin.add(new Option(y, y));
+      yearMax.add(new Option(y, y));
     });
-
-    (q.images || []).forEach((img) => {
-      html += `<img src="/${img}" alt="Imagem da questão" />`;
-    });
-
-    if (q.alternatives_introduction) {
-      html += `<div class="q-context">${mdToHtml(q.alternatives_introduction)}</div>`;
+    if (metaData.years.length > 0) {
+      yearMin.value = metaData.years[0];
+      yearMax.value = metaData.years[metaData.years.length - 1];
     }
 
-    q.alternatives.forEach((alt) => {
-      html += `
-        <label class="q-alt" data-letter="${alt.letter}">
-          <input type="radio" name="q${i}" value="${alt.letter}" />
-          <span class="letter-badge">${alt.letter}</span>
-          <span class="alt-text">${mdToHtml(alt.text || "")}</span>
-        </label>
-      `;
-    });
-
-    block.innerHTML = html;
-    container.appendChild(block);
-
-    q.alternatives.forEach((alt) => {
-      if (alt.image) {
-        const altText = block.querySelector(`.q-alt[data-letter="${alt.letter}"] .alt-text`);
-        const img = document.createElement("img");
-        img.src = "/" + alt.image;
-        img.style.maxWidth = "220px";
-        img.style.display = "block";
-        img.style.marginTop = "6px";
-        altText.appendChild(img);
-      }
-    });
-  });
-
-  container.querySelectorAll('input[type="radio"]').forEach((el) => {
-    el.addEventListener("change", updateProgress);
-  });
-  updateProgress();
-}
-
-function updateProgress() {
-  const total = document.querySelectorAll(".q-block").length;
-  const answered = document.querySelectorAll(".q-block input[type=radio]:checked").length;
-  const pct = total ? Math.round((answered / total) * 100) : 0;
-  $("#progressFill").style.width = pct + "%";
-  $("#progressLabel").textContent = `${answered} de ${total} respondidas`;
-}
-
-function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str || "";
-  return div.innerHTML;
-}
-
-// Convert **bold** / _italic_ markdown (present in some source citations)
-// into real <strong>/<em> tags, escaping everything else first.
-function mdToHtml(str) {
-  let escaped = escapeHtml(str);
-  escaped = escaped.replace(/\*\*(.+?)\*\*/gs, "<strong>$1</strong>");
-  escaped = escaped.replace(/(?<!_)_([^_]+)_(?!_)/gs, "<em>$1</em>");
-  return escaped;
-}
-
-// ---------------------------------------------------------------------
-// Submit + score
-// ---------------------------------------------------------------------
-
-async function submitQuiz() {
-  const answers = {};
-  document.querySelectorAll(".q-block").forEach((block) => {
-    const i = block.dataset.index;
-    const checked = block.querySelector(`input[name="q${i}"]:checked`);
-    if (checked) answers[i] = checked.value;
-  });
-
-  const res = await fetch(
-    `/api/simulados/${state.currentSimId}/versions/${state.currentVersionIndex}/submit`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers }),
-    }
-  );
-  const data = await res.json();
-
-  const byArea = {};
-  data.results.forEach((r) => {
-    const block = document.querySelector(`.q-block[data-index="${r.index}"]`);
-    if (block) {
-      block.querySelectorAll(".q-alt").forEach((el) => {
-        el.classList.remove("correct", "wrong");
-        if (el.dataset.letter === r.correct) el.classList.add("correct");
-        else if (el.dataset.letter === r.given && !r.is_correct) el.classList.add("wrong");
-      });
-    }
-    const area = r.discipline;
-    byArea[area] = byArea[area] || { correct: 0, total: 0 };
-    byArea[area].total += 1;
-    if (r.is_correct) byArea[area].correct += 1;
-  });
-
-  renderScore(data.score, data.total, byArea);
-}
-
-function renderScore(score, total, byArea) {
-  const pct = total ? Math.round((score / total) * 100) : 0;
-  const r = 40;
-  const circumference = 2 * Math.PI * r;
-  const offset = circumference * (1 - pct / 100);
-
-  const gaugeSvg = `
-    <svg width="96" height="96" viewBox="0 0 96 96">
-      <circle cx="48" cy="48" r="${r}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="8" />
-      <circle cx="48" cy="48" r="${r}" fill="none" stroke="#F2C94C" stroke-width="8"
-        stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"
-        stroke-linecap="round" transform="rotate(-90 48 48)" />
-      <text x="48" y="54" text-anchor="middle" class="pct" fill="white">${pct}%</text>
-    </svg>
-  `;
-
-  const breakdown = Object.entries(byArea)
-    .map(([area, v]) => {
-      const areaPct = v.total ? Math.round((v.correct / v.total) * 100) : 0;
-      return `
-        <div class="score-row">
-          <span>${AREA_SHORT[area] || area}</span>
-          <span class="bar-bg"><span class="bar-fill" style="width:${areaPct}%;background:${AREA_COLORS[area] || "#fff"}"></span></span>
-          <span class="value">${v.correct}/${v.total}</span>
+    metaData.disciplines.forEach(d => {
+      const div = document.createElement("div");
+      div.className = "discipline-item";
+      div.innerHTML = `
+        <div class="discipline-info">
+          <strong>${d.label}</strong>
+          <span>${d.available} disponíveis</span>
+        </div>
+        <div class="discipline-stepper">
+          <button type="button" data-disc="${d.value}" data-action="dec">−</button>
+          <input type="number" id="disc_${d.value}" value="0" min="0" max="${d.available}" />
+          <button type="button" data-disc="${d.value}" data-action="inc">+</button>
         </div>
       `;
-    })
-    .join("");
+      disciplineList.appendChild(div);
+    });
 
-  const scoreBox = $("#quizScore");
-  scoreBox.classList.remove("hidden");
-  scoreBox.innerHTML = `
-    <div class="score-top">
-      <div class="score-gauge">${gaugeSvg}</div>
-      <div>
-        <div class="score-headline">Você acertou ${score} de ${total} questões</div>
-        <div class="score-sub">Confira o desempenho por área abaixo.</div>
-      </div>
-    </div>
-    <div class="score-breakdown">${breakdown}</div>
-  `;
-  scoreBox.scrollIntoView({ behavior: "smooth" });
-}
+    disciplineList.addEventListener("click", e => {
+      if (e.target.tagName === "BUTTON") {
+        const disc = e.target.getAttribute("data-disc");
+        const action = e.target.getAttribute("data-action");
+        const input = document.getElementById(`disc_${disc}`);
+        let val = parseInt(input.value) || 0;
+        if (action === "inc") val += 5;
+        if (action === "dec") val = Math.max(0, val - 5);
+        input.value = val;
+      }
+    });
 
-// ---------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------
+  } catch (err) {
+    console.error("Erro ao carregar meta:", err);
+  }
 
-$("#generateBtn").addEventListener("click", generateSimulado);
-$("#backToConfig").addEventListener("click", () => showView("config"));
-$("#backToResult").addEventListener("click", () => {
-  renderResult(state.currentSim);
-  showView("result");
+  function renderSwatches() {
+    versionSwatches.innerHTML = "";
+    const colorNames = ["Amarela", "Azul", "Rosa", "Cinza", "Verde", "Laranja", "Roxa", "Branca"];
+    for (let i = 0; i < numVersions; i++) {
+      const span = document.createElement("span");
+      span.className = "version-swatch";
+      span.textContent = colorNames[i];
+      versionSwatches.appendChild(span);
+    }
+  }
+  renderSwatches();
+
+  vDecrease.addEventListener("click", () => {
+    if (numVersions > 1) {
+      numVersions--;
+      renderSwatches();
+    }
+  });
+
+  vIncrease.addEventListener("click", () => {
+    if (numVersions < maxVersions) {
+      numVersions++;
+      renderSwatches();
+    }
+  });
+
+  generateBtn.addEventListener("click", async () => {
+    genWarnings.textContent = "Gerando simulado...";
+    const counts = {};
+    if (metaData) {
+      metaData.disciplines.forEach(d => {
+        const input = document.getElementById(`disc_${d.value}`);
+        counts[d.value] = parseInt(input.value) || 0;
+      });
+    }
+
+    const payload = {
+      title: titleInput.value,
+      year_min: parseInt(yearMin.value),
+      year_max: parseInt(yearMax.value),
+      language: languageSelect.value,
+      num_versions: numVersions,
+      shuffle_alternatives: shuffleAlts.checked,
+      counts: counts
+    };
+
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        genWarnings.textContent = data.error || "Erro ao gerar.";
+        return;
+      }
+
+      currentSimId = data.id;
+      genWarnings.textContent = "";
+      renderResultView(data);
+      showView("result");
+
+    } catch (err) {
+      genWarnings.textContent = "Erro de conexão com o servidor.";
+    }
+  });
+
+  function renderResultView(data) {
+    resultTitle.textContent = data.title;
+    resultSummary.textContent = `${data.num_questions} questões selecionadas · ${data.versions.length} versões criadas`;
+    
+    if (data.warnings && data.warnings.length > 0) {
+      resultSummary.textContent += " (Avisos: " + data.warnings.join(" ") + ")";
+    }
+
+    versionsList.innerHTML = "";
+    data.versions.forEach(v => {
+      const card = document.createElement("div");
+      card.className = "version-card";
+      card.innerHTML = `
+        <div class="version-card-info">
+          <strong>Caderno ${v.color}</strong>
+          <span>Versão pronta para impressão ou resolução online</span>
+        </div>
+        <div class="version-card-actions">
+          <button class="btn-ghost small" onclick="openQuiz('${data.id}', ${v.index})">Responder online</button>
+          <a class="btn-ghost small" href="/api/simulados/${data.id}/versions/${v.index}/pdf?mode=caderno" target="_blank">Baixar Caderno (PDF)</a>
+          <a class="btn-ghost small" href="/api/simulados/${data.id}/versions/${v.index}/pdf?mode=gabarito" target="_blank">Gabarito (PDF)</a>
+          <a class="btn-ghost small" href="/api/simulados/${data.id}/versions/${v.index}/docx?mode=caderno" target="_blank">Caderno (Word)</a>
+        </div>
+      `;
+      versionsList.appendChild(card);
+    });
+  }
+
+  window.openQuiz = async function(simId, vIdx) {
+    currentSimId = simId;
+    currentVersionIdx = vIdx;
+    showView("quiz");
+    quizScore.classList.add("hidden");
+    quizScore.innerHTML = "";
+
+    try {
+      const res = await fetch(`/api/simulados/${simId}/versions/${vIdx}`);
+      const data = await res.json();
+
+      quizTitle.textContent = data.title;
+      quizColor.textContent = `Caderno ${data.color}`;
+      quizQuestions.innerHTML = "";
+
+      data.questions.forEach((q, i) => {
+        const qDiv = document.createElement("div");
+        qDiv.className = "quiz-question";
+        
+        let contentHtml = "";
+        q.content.forEach(seg => {
+          if (seg.type === "text") contentHtml += `<p>${seg.value}</p>`;
+          else if (seg.type === "image") contentHtml += `<div class="q-img-wrap"><img src="/images/${seg.path}" /></div>`;
+        });
+
+        q.images.forEach(img => {
+          contentHtml += `<div class="q-img-wrap"><img src="/images/${img}" /></div>`;
+        });
+
+        let altsHtml = "";
+        q.alternatives.forEach(alt => {
+          altsHtml += `
+            <label class="quiz-alt">
+              <input type="radio" name="q_${i}" value="${alt.letter}" />
+              <span><b>${alt.letter})</b> ${alt.text}</span>
+            </label>
+          `;
+        });
+
+        qDiv.innerHTML = `
+          <div class="quiz-q-num">Questão ${i + 1} <span style="color:#888;">(ENEM ${q.year})</span></div>
+          <div class="quiz-q-text">${contentHtml}</div>
+          <div class="quiz-alts">${altsHtml}</div>
+        `;
+        quizQuestions.appendChild(qDiv);
+      });
+
+      updateProgress();
+    } catch (err) {
+      alert("Erro ao carregar o simulado para resolução.");
+    }
+  };
+
+  quizQuestions.addEventListener("change", updateProgress);
+
+  function updateProgress() {
+    const total = quizQuestions.querySelectorAll(".quiz-question").length;
+    if (total === 0) return;
+    let answered = 0;
+    quizQuestions.querySelectorAll(".quiz-question").forEach(q => {
+      if (q.querySelector("input[type='radio']:checked")) answered++;
+    });
+    const pct = (answered / total) * 100;
+    progressFill.style.width = `${pct}%`;
+    progressLabel.textContent = `${answered} de ${total} respondidas`;
+  }
+
+  submitQuiz.addEventListener("click", async () => {
+    const answers = {};
+    quizQuestions.querySelectorAll(".quiz-question").forEach((q, i) => {
+      const checked = q.querySelector("input[type='radio']:checked");
+      if (checked) answers[i] = checked.value;
+    });
+
+    try {
+      const res = await fetch(`/api/simulados/${currentSimId}/versions/${currentVersionIdx}/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers })
+      });
+      const data = await res.json();
+
+      quizScore.classList.remove("hidden");
+      quizScore.innerHTML = `<h3>Resultado: ${data.score} de ${data.total} acertos</h3>`;
+
+      data.results.forEach(r => {
+        const qEl = quizQuestions.children[r.index];
+        if (qEl) {
+          qEl.style.borderColor = r.is_correct ? "#22c55e" : "#ef4444";
+        }
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      alert("Erro ao enviar respostas.");
+    }
+  });
+
+  backToResult.addEventListener("click", () => {
+    showView("result");
+  });
+
+  backToConfig.addEventListener("click", () => {
+    localStorage.removeItem("enem_current_view");
+    localStorage.removeItem("enem_sim_id");
+    localStorage.removeItem("enem_version_idx");
+    currentSimId = null;
+    currentVersionIdx = null;
+    showView("config");
+  });
+
+  // Restaurar o estado anterior caso a página seja atualizada
+  const savedView = localStorage.getItem("enem_current_view");
+  const savedSimId = localStorage.getItem("enem_sim_id");
+  const savedVersionIdx = localStorage.getItem("enem_version_idx");
+
+  if (savedView === "result" && savedSimId) {
+    try {
+      const res = await fetch(`/api/simulados/${savedSimId}`);
+      if (res.ok) {
+        const data = await res.json();
+        currentSimId = savedSimId;
+        renderResultView(data);
+        showView("result", false);
+      }
+    } catch (e) {
+      showView("config", false);
+    }
+  } else if (savedView === "quiz" && savedSimId && savedVersionIdx !== "") {
+    openQuiz(savedSimId, parseInt(savedVersionIdx));
+  } else {
+    showView("config", false);
+  }
 });
-$("#submitQuiz").addEventListener("click", submitQuiz);
-
-loadMeta();
