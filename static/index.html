@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gerador de Simulados ENEM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">S</span>
+      <div class="brand-text">
+        <strong>Simulado ENEM</strong>
+        <span>2009–2023 · questões oficiais</span>
+      </div>
+    </div>
+  </div>
+  <div class="area-stripe">
+    <span style="background:var(--area-linguagens)"></span>
+    <span style="background:var(--area-humanas)"></span>
+    <span style="background:var(--area-natureza)"></span>
+    <span style="background:var(--area-matematica)"></span>
+  </div>
+</header>
+
+<main id="app">
+
+  <!-- STEP 1: CONFIG -->
+  <section id="view-config" class="view">
+
+    <div class="hero">
+      <h1>Monte um simulado com questões reais do ENEM</h1>
+      <p class="hero-sub">2.749 questões auditadas de 2009 a 2023, com gabarito, imagens e enunciados na íntegra — extraídas do acervo público do exame.</p>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">Sobre o simulado</h2>
+      <label for="titleInput">Título</label>
+      <input id="titleInput" type="text" value="Simulado ENEM" />
+
+      <div class="row">
+        <div>
+          <label for="yearMin">Ano inicial</label>
+          <select id="yearMin"></select>
+        </div>
+        <div>
+          <label for="yearMax">Ano final</label>
+          <select id="yearMax"></select>
+        </div>
+      </div>
+
+      <label for="languageSelect">Língua estrangeira (Questão 1 de Linguagens)</label>
+      <select id="languageSelect">
+        <option value="ingles">Inglês</option>
+        <option value="espanhol">Espanhol</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">Áreas do conhecimento</h2>
+      <p class="card-hint">Defina quantas questões entram de cada área.</p>
+      <div id="disciplineList" class="discipline-list"></div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">Versões da prova</h2>
+      <p class="card-hint">Cada versão embaralha a ordem das questões, como nos cadernos coloridos reais do ENEM.</p>
+
+      <div class="versions-picker">
+        <button type="button" class="stepper-btn" id="vDecrease" aria-label="Diminuir">−</button>
+        <div id="versionSwatches" class="version-swatches"></div>
+        <button type="button" class="stepper-btn" id="vIncrease" aria-label="Aumentar">+</button>
+      </div>
+
+      <label class="toggle-row">
+        <span>Embaralhar também as alternativas</span>
+        <span class="toggle">
+          <input type="checkbox" id="shuffleAlts" />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </span>
+      </label>
+    </div>
+
+    <button id="generateBtn" class="btn-primary">Gerar simulado</button>
+    <p id="genWarnings" class="warnings"></p>
+  </section>
+
+  <!-- STEP 2: RESULT / VERSIONS LIST -->
+  <section id="view-result" class="view hidden">
+    <div class="hero hero-compact">
+      <h1 id="resultTitle"></h1>
+      <p class="hero-sub" id="resultSummary"></p>
+    </div>
+
+    <div id="versionsList" class="versions-list"></div>
+    <button class="btn-ghost" id="backToConfig">← Montar outro simulado</button>
+  </section>
+
+  <!-- STEP 3: STUDENT MODE (answer online) -->
+  <section id="view-quiz" class="view hidden">
+    <div class="quiz-progress-bar"><div id="progressFill" class="quiz-progress-fill"></div></div>
+    <div class="quiz-header">
+      <div>
+        <strong id="quizTitle"></strong>
+        <span id="quizColor" class="tag"></span>
+      </div>
+      <div class="quiz-header-right">
+        <span id="progressLabel" class="progress-label"></span>
+        <button class="btn-ghost small" id="backToResult">← Voltar</button>
+      </div>
+    </div>
+    <div id="quizQuestions" class="quiz-questions"></div>
+    <button id="submitQuiz" class="btn-primary">Corrigir simulado</button>
+    <div id="quizScore" class="quiz-score hidden"></div>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
