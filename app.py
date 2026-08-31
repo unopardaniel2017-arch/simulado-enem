@@ -6,6 +6,7 @@ import sqlite3
 import uuid
 import zipfile
 import urllib.request
+import shutil
 import html as html_lib
 from datetime import datetime
 
@@ -36,31 +37,45 @@ os.makedirs(GENERATED_DIR, exist_ok=True)
 os.makedirs(IMAGES_DIR, exist_ok=True)
 
 # ---------------------------------------------------------------------------
-# Auto-download assets from OneDrive if missing on Render
+# Auto-download assets from GitHub Release zip
 # ---------------------------------------------------------------------------
-ONEDRIVE_DIRECT_URL = "https://1drv.ms/u/c/853079c59d5c23ed/IQDHPtVF7mMCSab8YilVXjHvAUvOw4dysPkKNxGKyyc7-Tc?e=E5pD4Q"
+GITHUB_ZIP_URL = "https://github.com/unopardaniel2017-arch/simulado-enem/archive/refs/tags/v1.0.0.1.zip"
 
 def ensure_assets():
-    # Se o banco de dados ou a pasta de imagens estiverem vazios, tenta baixar
     db_exists = os.path.exists(DB_PATH)
     images_empty = not os.path.exists(IMAGES_DIR) or not os.listdir(IMAGES_DIR)
     
     if not db_exists or images_empty:
-        print("Baixando dados e imagens do OneDrive...")
+        print("Baixando assets e imagens do GitHub...")
         try:
-            # Ajusta o link do OneDrive para download direto caso necessário
-            download_url = ONEDRIVE_DIRECT_URL
-            if "1drv.ms" in download_url and not download_url.endswith("download=1"):
-                download_url += "&download=1"
-            
             zip_path = os.path.join(BASE_DIR, "temp_assets.zip")
-            urllib.request.urlretrieve(download_url, zip_path)
+            urllib.request.urlretrieve(GITHUB_ZIP_URL, zip_path)
+            
+            extract_dir = os.path.join(BASE_DIR, "temp_extracted")
+            os.makedirs(extract_dir, exist_ok=True)
             
             with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(BASE_DIR)
-                
-            os.remove(zip_path)
-            print("Assets baixados e extraídos com sucesso!")
+                zip_ref.extractall(extract_dir)
+            
+            # Varre a pasta extraída para encontrar arquivos de imagem ou o enem.db, independentemente de subpastas
+            for root, dirs, files in os.walk(extract_dir):
+                for file in files:
+                    src_file = os.path.join(root, file)
+                    if file.endswith(".db") and not os.path.exists(DB_PATH):
+                        shutil.copy(src_file, DB_PATH)
+                    elif file.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')):
+                        # Descobre o nome relativo da imagem para manter a estrutura se houver
+                        rel = os.path.relpath(src_file, root)
+                        dest_file = os.path.join(IMAGES_DIR, rel)
+                        os.makedirs(os.path.dirname(dest_file), exist_ok=True)
+                        if not os.path.exists(dest_file):
+                            shutil.copy(src_file, dest_file)
+                            
+            # Limpeza dos temporários
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            if os.path.exists(zip_path):
+                os.remove(zip_path)
+            print("Assets processados com sucesso!")
         except Exception as e:
             print(f"Aviso ao tentar baixar assets automaticamente: {e}")
 
