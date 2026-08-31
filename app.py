@@ -4,6 +4,8 @@ import json
 import random
 import sqlite3
 import uuid
+import zipfile
+import urllib.request
 import html as html_lib
 from datetime import datetime
 
@@ -31,6 +33,38 @@ DB_PATH = os.path.join(BASE_DIR, "enem.db")
 IMAGES_DIR = os.path.join(BASE_DIR, "images")
 GENERATED_DIR = os.path.join(BASE_DIR, "generated")
 os.makedirs(GENERATED_DIR, exist_ok=True)
+os.makedirs(IMAGES_DIR, exist_ok=True)
+
+# ---------------------------------------------------------------------------
+# Auto-download assets from OneDrive if missing on Render
+# ---------------------------------------------------------------------------
+ONEDRIVE_DIRECT_URL = "https://1drv.ms/f/c/853079c59d5c23ed/IgBDE0nTtcRDTrU9H7pB0E7CAc8KB6IYkaXN1HqEoFTEAWU?e=WPwcqT"
+
+def ensure_assets():
+    # Se o banco de dados ou a pasta de imagens estiverem vazios, tenta baixar
+    db_exists = os.path.exists(DB_PATH)
+    images_empty = not os.path.exists(IMAGES_DIR) or not os.listdir(IMAGES_DIR)
+    
+    if not db_exists or images_empty:
+        print("Baixando dados e imagens do OneDrive...")
+        try:
+            # Ajusta o link do OneDrive para download direto caso necessário
+            download_url = ONEDRIVE_DIRECT_URL
+            if "1drv.ms" in download_url and not download_url.endswith("download=1"):
+                download_url += "&download=1"
+            
+            zip_path = os.path.join(BASE_DIR, "temp_assets.zip")
+            urllib.request.urlretrieve(download_url, zip_path)
+            
+            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                zip_ref.extractall(BASE_DIR)
+                
+            os.remove(zip_path)
+            print("Assets baixados e extraídos com sucesso!")
+        except Exception as e:
+            print(f"Aviso ao tentar baixar assets automaticamente: {e}")
+
+ensure_assets()
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 
@@ -57,11 +91,6 @@ HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*(\s[^<>]*)?>")
 
 
 def clean_text(text):
-    """A handful of source questions carry leftover HTML from the original
-    scrape (e.g. a stray <p style=...> wrapper, or <sub>/<sup> markup for
-    chemical formulas). Convert what has a sensible plain-text equivalent
-    and strip the rest, without touching bracketed citation URLs like
-    <http://example.com> (those aren't real tags)."""
     if not text:
         return text
     text = re.sub(
@@ -95,9 +124,6 @@ def _split_italic_runs(segment, bold):
 
 
 def parse_markdown_runs(text):
-    """Convert **bold** / _italic_ markdown (common in citations within the
-    source questions) into a list of {"text","bold","italic"} runs, instead
-    of leaving the literal asterisks/underscores in the output."""
     if not text:
         return []
     runs = []
@@ -127,11 +153,6 @@ def markdown_to_reportlab(text):
 
 
 def split_context_segments(context, url_to_local):
-    """Split a question's context into ordered segments, preserving the
-    position of inline images instead of deleting them. Returns a list of
-    {"type": "text", "value": ...} / {"type": "image", "path": ...} dicts.
-    Any image URL not resolvable locally is simply dropped (should not
-    happen since the local dataset mirrors every referenced image)."""
     if not context:
         return []
 
@@ -151,7 +172,6 @@ def split_context_segments(context, url_to_local):
     if tail.strip():
         segments.append({"type": "text", "value": clean_text(tail.strip())})
 
-    # merge consecutive text segments that got split only by whitespace
     merged = []
     for seg in segments:
         if merged and merged[-1]["type"] == "text" and seg["type"] == "text":
@@ -218,8 +238,6 @@ def fetch_question_full(conn, qid):
     url_to_local = {r["original_url"]: r["local_path"] for r in imgs}
     segments = split_context_segments(q["context"], url_to_local)
 
-    # images consumed inline (positioned inside the context) shouldn't be
-    # repeated again as trailing "banner" images below the text
     used_locally = {s["path"] for s in segments if s["type"] == "image"}
     leftover_images = [r["local_path"] for r in imgs if r["local_path"] not in used_locally]
 
@@ -252,10 +270,10 @@ def generate():
     title = (body.get("title") or "Simulado ENEM").strip()
     year_min = int(body.get("year_min", 2009))
     year_max = int(body.get("year_max", 2023))
-    language = body.get("language", "ingles")  # ingles | espanhol
+    language = body.get("language", "ingles")
     num_versions = max(1, min(int(body.get("num_versions", 1)), len(COLOR_NAMES)))
     shuffle_alternatives = bool(body.get("shuffle_alternatives", False))
-    counts = body.get("counts") or {}  # {discipline: n}
+    counts = body.get("counts") or {}
 
     conn = get_db()
 
@@ -350,7 +368,6 @@ def get_version(sim_id, v):
     if v < 0 or v >= len(sim["versions"]):
         abort(404)
     version = sim["versions"][v]
-    # strip correct answers before sending to "aluno" mode
     safe_questions = []
     for q in version["questions"]:
         qc = json.loads(json.dumps(q))
@@ -371,7 +388,7 @@ def submit_version(sim_id, v):
     if v < 0 or v >= len(sim["versions"]):
         abort(404)
     body = request.get_json(force=True)
-    answers = body.get("answers", {})  # {"0": "A", "1": "C", ...}
+    answers = body.get("answers", {})
 
     version = sim["versions"][v]
     results = []
@@ -470,7 +487,6 @@ def render_caderno_pdf(sim, version, out_path):
     )
     story = []
 
-    # Cover (single column)
     story.append(Spacer(1, 6 * cm))
     story.append(Paragraph(sim["title"], styles["CoverTitle"]))
     story.append(Paragraph(f"Versão {version['color']}", styles["CoverSub"]))
@@ -480,13 +496,12 @@ def render_caderno_pdf(sim, version, out_path):
     ))
     story.append(Spacer(1, 1 * cm))
     story.append(Paragraph(
-        "Nome: _________________________________________________   Turma: ______",
+        "Nome: _________________________________________________    Turma: ______",
         styles["Normal"],
     ))
     story.append(NextPageTemplate("TwoCol"))
     story.append(PageBreak())
 
-    # Questions (flow automatically left column -> right column -> next page)
     col_img_w = col_w - 0.3 * cm
     for i, q in enumerate(version["questions"], start=1):
         block = []
@@ -577,7 +592,7 @@ def render_gabarito_pdf(sim, version, out_path):
 
 @app.route("/api/simulados/<sim_id>/versions/<int:v>/pdf")
 def download_pdf(sim_id, v):
-    mode = request.args.get("mode", "caderno")  # caderno | gabarito
+    mode = request.args.get("mode", "caderno")
     sim = load_simulado(sim_id)
     if v < 0 or v >= len(sim["versions"]):
         abort(404)
@@ -597,20 +612,17 @@ def download_pdf(sim_id, v):
 
 
 # ---------------------------------------------------------------------------
-# DOCX generation (editable Word version, same two-column layout)
+# DOCX generation
 # ---------------------------------------------------------------------------
 
 def set_section_columns(section, num=2, space_cm=0.6):
-    """Set a docx section to render its body text in `num` newspaper-style
-    columns, python-docx has no high-level API for this so we edit the
-    section's raw <w:cols> XML directly."""
     sectPr = section._sectPr
     cols = sectPr.find(qn("w:cols"))
     if cols is None:
         cols = OxmlElement("w:cols")
         sectPr.append(cols)
     cols.set(qn("w:num"), str(num))
-    cols.set(qn("w:space"), str(int(space_cm * 566.9)))  # cm -> twips
+    cols.set(qn("w:space"), str(int(space_cm * 566.9)))
 
 
 def add_docx_image(doc, rel_path, width_cm):
@@ -625,8 +637,6 @@ def add_docx_image(doc, rel_path, width_cm):
 
 
 def add_markdown_paragraph(doc, text, size_pt=10.5, justify=True, space_before=None):
-    """Add a paragraph, turning **bold** / _italic_ markdown into real
-    bold/italic runs instead of leaving literal asterisks/underscores."""
     p = doc.add_paragraph()
     if justify:
         p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -644,7 +654,6 @@ def add_markdown_paragraph(doc, text, size_pt=10.5, justify=True, space_before=N
 def render_caderno_docx(sim, version, out_path):
     doc = DocxDocument()
 
-    # ---- cover section (single column) ----
     section = doc.sections[0]
     section.page_height, section.page_width = Cm(29.7), Cm(21.0)
     for attr in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
@@ -672,16 +681,15 @@ def render_caderno_docx(sim, version, out_path):
 
     p4 = doc.add_paragraph()
     p4.paragraph_format.space_before = Pt(40)
-    p4.add_run("Nome: _________________________________________________   Turma: ______")
+    p4.add_run("Nome: _________________________________________________    Turma: ______")
 
-    # ---- question body (two columns) ----
     body_section = doc.add_section(WD_SECTION_START.NEW_PAGE)
     body_section.page_height, body_section.page_width = Cm(29.7), Cm(21.0)
     for attr in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
         setattr(body_section, attr, Cm(1.7))
     set_section_columns(body_section, num=2, space_cm=0.6)
 
-    col_img_w = 7.4  # cm, fits inside an A4 two-column body with 1.7cm margins
+    col_img_w = 7.4
 
     for i, q in enumerate(version["questions"], start=1):
         h = doc.add_paragraph()
@@ -765,7 +773,7 @@ def render_gabarito_docx(sim, version, out_path):
 
 @app.route("/api/simulados/<sim_id>/versions/<int:v>/docx")
 def download_docx(sim_id, v):
-    mode = request.args.get("mode", "caderno")  # caderno | gabarito
+    mode = request.args.get("mode", "caderno")
     sim = load_simulado(sim_id)
     if v < 0 or v >= len(sim["versions"]):
         abort(404)
